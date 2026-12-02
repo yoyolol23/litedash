@@ -1,0 +1,38 @@
+name: Compilar LiteDash con mi Trevis
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Publicar el catálogo con el Trevis en tu repo
+        run: |
+          BASE="https://github.com/${REPO}/releases/download/catalogo"
+          curl -fsSL https://github.com/IrvingGuerra/litedash/releases/download/catalogo/catalogo.json -o original.json
+          python3 trevis/merge_catalog.py original.json trevis/daihatsu-trevis-2008.zip trevis/miniatura.webp "$BASE" > catalogo.json
+          gh release view catalogo >/dev/null 2>&1 || gh release create catalogo --prerelease --title catalogo --notes "Catálogo con el Trevis"
+          gh release upload catalogo catalogo.json trevis/daihatsu-trevis-2008.zip trevis/miniatura.webp --clobber
+          echo "CATALOG_URL=$BASE/catalogo.json" >> "$GITHUB_ENV"
+
+      - name: Que las actualizaciones miren a tu repo (no al original)
+        run: sed -i "s#repos/IrvingGuerra/litedash/releases#repos/${REPO}/releases#" app/build.gradle.kts
+
+      - name: Compilar el APK
+        run: ./gradlew assembleGithubRelease -Pcatalog="$CATALOG_URL" --console=plain
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: litedash-trevis-apk
+          path: app/build/outputs/apk/github/release/*.apk
